@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; color:#3e3e3e; background:#fff; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; }
+  .shell { max-width:720px; margin:0 auto; padding:18px 22px 40px; }
+  .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin:0 0 24px; padding:0 0 12px; border-bottom:1px solid #e7edf4; }
+  .toolbar button { border:1px solid #d0e0f1; border-radius:6px; padding:7px 12px; background:#f0f5fb; color:#284c7d; font:inherit; font-size:13px; cursor:pointer; }
+  .toolbar p { margin:0; color:#526273; font-size:13px; line-height:1.55; }
+  h1 { margin:0 0 32px; color:#191919; font-size:clamp(23px, 4.6vw, 33px); font-weight:700; line-height:1.4; overflow-wrap:anywhere; }
+  @media (max-width:480px) { .shell { padding:13px 18px 34px; } }
+</style>
+</head>
+<body>
+<main class="shell">
+  <aside class="toolbar" aria-label="正文复制">
+    <button type="button" id="copy">复制公众号正文</button>
+    <p id="status" aria-live="polite">保留排版，粘贴到公众号正文编辑区。</p>
+  </aside>
+  <h1>{{TITLE}}</h1>
+  <div id="article-body">{{ARTICLE}}</div>
+</main>
+<script>
+  const article = document.getElementById('article-body');
+  const status = document.getElementById('status');
+
+  function selectArticle() {
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(article);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return selection;
+  }
+
+  document.getElementById('copy').addEventListener('click', async () => {
+    try {
+      if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html': new Blob([article.innerHTML], {type:'text/html'}),
+          'text/plain': new Blob([article.innerText], {type:'text/plain'})
+        })]);
+        status.textContent = '正文已复制。请粘贴到公众号编辑器。';
+        return;
+      }
+    } catch (_) { /* Continue with the selected rich text. */ }
+
+    const selection = selectArticle();
+    try {
+      if (document.execCommand('copy')) {
+        selection.removeAllRanges();
+        status.textContent = '正文已复制。请粘贴到公众号编辑器。';
+        return;
+      }
+    } catch (_) { /* Leave the body selected for manual copying. */ }
+    status.textContent = '已选中正文。请按 ⌘C 或 Ctrl+C 复制。';
+  });
+</script>
+</body>
+</html>

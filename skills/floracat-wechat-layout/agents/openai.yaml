@@ -1,0 +1,4 @@
+interface:
+  display_name: "诗与沅方公众号排版"
+  short_description: "将公众号正文排成浅蓝箭头章节与分组标题，并导出可复制的 HTML"
+  default_prompt: "用 $floracat-wechat-layout 给这篇文章做公众号正文排版，保留原文结构，交付可复制的预览和正文 HTML。"

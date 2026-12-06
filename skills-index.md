@@ -14,6 +14,7 @@
 |------|--------|---------|------|
 | `floracat-architecture-diagram` | `active` | 生成和修改适合演示、公众号、技术分享场景的 HTML/SVG 架构图、流程图、时序图 | `skills/floracat-architecture-diagram` |
 | `floracat-wechat-cover` | `active` | 使用自带 FloraCat IP，根据文章、标题或架构图生成蓝紫色或浅黄色公众号封面，交付等高左大右小合成图与两张独立 PNG | `skills/floracat-wechat-cover` |
+| `floracat-wechat-layout` | `active` | 按「诗与沅方」风格排版公众号正文，支持编号章节和分类标题，输出可复制的 HTML | `skills/floracat-wechat-layout` |
 
 ## 登记规则
 
