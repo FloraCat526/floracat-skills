@@ -1,0 +1,4 @@
+interface:
+  display_name: "图片元素拼合动画"
+  short_description: "将一张图拆成完整背景与透明元素，按路径逐层拼合并输出可编辑HTML"
+  default_prompt: "使用 $image-layer-assembly 拆解这张图，补齐背景和被遮挡的元素，让元素从不同方向依次进入，并输出可离线播放的 HTML 和最终组合图。"

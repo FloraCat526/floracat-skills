@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>图片元素拼合</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#11151d;color:#f5f3ed;font:14px/1.5 system-ui,-apple-system,sans-serif}button,input{font:inherit}button{border:1px solid #ffffff2c;background:#ffffff0d;color:inherit;border-radius:8px;padding:8px 14px;cursor:pointer}button:hover{background:#ffffff20}button:focus-visible,input:focus-visible{outline:2px solid #d9bd7e;outline-offset:3px}button:disabled{opacity:.45;cursor:wait}header{max-width:1280px;margin:auto;padding:18px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px}h1{font-size:16px;font-weight:500;margin:0;letter-spacing:.04em}.eyebrow{font-size:11px;letter-spacing:.14em;color:#c5b58d;margin-bottom:3px}#status{font-size:12px;color:#b4bac4}#viewport{position:relative;overflow:hidden;width:100%;height:calc(100dvh - 174px);min-height:240px;background:#11151d}#world{position:absolute;transform-origin:0 0;visibility:hidden}.layer{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none}.layer img{position:absolute;max-width:none;display:block}#poster{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}footer{max-width:1280px;margin:auto;padding:16px 24px 20px}.buttons{display:flex;align-items:center;flex-wrap:wrap;gap:8px}#time{margin-left:auto;color:#b4bac4;font-variant-numeric:tabular-nums;font-size:12px}#seek{display:block;width:100%;accent-color:#d9bd7e;margin:12px 0 0}#error{padding:20px;color:#ffc6bd;position:absolute;inset:20px;z-index:1000;white-space:pre-wrap}.no-controls header,.no-controls footer{display:none}.no-controls #viewport{height:100dvh;min-height:0}@media(max-width:600px){header{padding:12px 16px}footer{padding:12px 16px}#viewport{height:calc(100dvh - 190px)}button{padding:7px 10px;font-size:12px}#status{max-width:135px;text-align:right}#time{font-size:11px}}
+#world{overflow:hidden;isolation:isolate}
+</style>
+</head>
+<body data-ready="false" data-time-ms="0">
+<header><div><div class="eyebrow">LAYER ASSEMBLY</div><h1 id="title"></h1></div><div id="status" role="status" aria-live="polite">正在准备素材…</div></header>
+<main id="viewport" aria-label="图片元素拼合动画"><img id="poster" alt="静态预览" hidden><div id="world"></div><div id="error" role="alert" hidden></div></main>
+<footer><div class="buttons"><button id="play" disabled>播放</button><button id="replay" disabled>重播</button><button id="final" disabled>最终画面</button><button id="export" disabled>导出 PNG</button><span id="time">0.00s</span></div><input id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="动画进度" disabled></footer>
+<noscript><p>请启用 JavaScript 查看分层动画，或使用交付中的 composite.png 查看完整画面。</p></noscript>
+<script type="application/json" id="scene-data">__ASSEMBLY_DATA__</script>
+<script>
+(() => {
+  'use strict';
+  const scene=JSON.parse(document.getElementById('scene-data').textContent);
+  const el=id=>document.getElementById(id),world=el('world'),viewport=el('viewport'),seek=el('seek'),play=el('play'),status=el('status');
+  const params=new URLSearchParams(location.search),W=scene.canvas.width,H=scene.canvas.height,D=scene.durationMs;
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  const motions=new Map(scene.motions.map(m=>[m.id,m]));
+  const fields=['dx','dy','scale','rotate','opacity','blur'];
+  const identity={dx:0,dy:0,scale:1,rotate:0,opacity:1,blur:0};
+  let current=0,playing=false,request=0,last=0,ready=false;
+  document.title=scene.title;el('title').textContent=scene.title;
+  viewport.style.backgroundColor=scene.backgroundColor;
+  document.body.classList.toggle('no-controls',!scene.controls || params.get('controls')==='0');
+  world.style.width=W+'px';world.style.height=H+'px';seek.max=D;
+  if(scene.poster){el('poster').src=scene.poster;el('poster').hidden=false;el('poster').style.objectFit=scene.fit;}
+  function resize(){const rect=viewport.getBoundingClientRect(),scale=(scene.fit==='cover'?Math.max:Math.min)(rect.width/W,rect.height/H);world.style.left=((rect.width-W*scale)/2)+'px';world.style.top=((rect.height-H*scale)/2)+'px';world.style.transform=`scale(${scale})`;}
+  new ResizeObserver(resize).observe(viewport);
+  function ease(p,name){if(name==='linear')return p;if(name==='ease-in-out-cubic')return p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;return 1-Math.pow(1-p,3);}
+  function sample(m,t){
+    if(!m)return identity;
+    const keys=m.keyframes;
+    if(t<keys[0].at)return{...keys[0],opacity:0};
+    if(t>=keys[keys.length-1].at)return keys[keys.length-1];
+    let i=1;while(keys[i].at<t)i++;
+    const a=keys[i-1],b=keys[i],p=ease((t-a.at)/(b.at-a.at),m.easing),value={};
+    for(const f of fields)value[f]=a[f]+(b[f]-a[f])*p;
+    return value;
+  }
+  const items=scene.layers.map(layer=>{
+    const wrapper=document.createElement('div'),img=new Image();
+    wrapper.className='layer';wrapper.dataset.layerId=layer.id;
+    if(layer.motionId)wrapper.dataset.motionId=layer.motionId;
+    wrapper.style.width=W+'px';wrapper.style.height=H+'px';wrapper.style.zIndex=String(layer.z);
+    const motion=motions.get(layer.motionId),pivot=motion?.pivot ?? [0,0];
+    wrapper.style.transformOrigin=`${pivot[0]}px ${pivot[1]}px`;
+    img.alt=layer.name;img.draggable=false;img.decoding='async';
+    Object.assign(img.style,{left:layer.x+'px',top:layer.y+'px',width:layer.width+'px',height:layer.height+'px'});
+    wrapper.append(img);world.append(wrapper);
+    const loaded=new Promise((resolve,reject)=>{img.onload=()=>{if(img.naturalWidth>0)resolve();else reject(Error(layer.name+' 图片无有效尺寸'));};img.onerror=()=>reject(Error('无法读取素材：'+layer.name));img.src=layer.src;});
+    return{layer,wrapper,img,motion,loaded};
+  });
+  function render(t){
+    current=Math.max(0,Math.min(D,t));
+    const samples=new Map(scene.motions.map(m=>[m.id,sample(m,current)]));
+    for(const item of items){const v=samples.get(item.layer.motionId)??identity;item.wrapper.style.transform=`translate(${v.dx}px,${v.dy}px) rotate(${v.rotate}deg) scale(${v.scale})`;item.wrapper.style.opacity=String(v.opacity);item.wrapper.style.filter=v.blur>.01?`blur(${v.blur}px)`:'none';}
+    seek.value=String(current);document.body.dataset.timeMs=String(Math.round(current));el('time').textContent=`${(current/1000).toFixed(2)} / ${(D/1000).toFixed(2)}s`;
+  }
+  function pause(){playing=false;cancelAnimationFrame(request);play.textContent='播放';if(ready)status.textContent=current>=D?'完整画面':'已暂停';}
+  function tick(now){if(!playing)return;const elapsed=now-last;last=now;render(current+elapsed);if(current>=D){pause();return;}request=requestAnimationFrame(tick);}
+  function start(){if(!ready)return;if(current>=D)render(0);playing=true;last=performance.now();play.textContent='暂停';status.textContent='正在拼合';cancelAnimationFrame(request);request=requestAnimationFrame(tick);}
+  play.addEventListener('click',()=>playing?pause():start());
+  el('replay').addEventListener('click',()=>{pause();render(0);start();});
+  el('final').addEventListener('click',()=>{pause();render(D);status.textContent='完整画面';});
+  seek.addEventListener('input',()=>{render(Number(seek.value));pause();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
+  reduced.addEventListener('change',()=>{if(reduced.matches&&ready){pause();render(D);status.textContent='已显示静态完整画面';}});
+  el('export').addEventListener('click',()=>{
+    try{
+      const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
+      const context=canvas.getContext('2d');context.fillStyle=scene.backgroundColor;context.fillRect(0,0,W,H);
+      for(const {layer,img} of items)context.drawImage(img,layer.x,layer.y,layer.width,layer.height);
+      canvas.toBlob(blob=>{if(!blob){status.textContent='图片导出失败';return;}const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='composite.png';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);status.textContent='已导出最终 PNG';},'image/png');
+    }catch(error){status.textContent='图片导出失败：'+error.message;}
+  });
+  Promise.all(items.map(i=>i.loaded)).then(()=>{
+    ready=true;document.body.dataset.ready='true';world.style.visibility='visible';el('poster').hidden=true;
+    document.querySelectorAll('button,input').forEach(control=>control.disabled=false);resize();
+    const requested=Number(params.get('t')),hasTime=params.has('t')&&Number.isFinite(requested);
+    render(hasTime?requested:(reduced.matches?D:0));
+    if(params.get('paused')==='1'||reduced.matches||!scene.autoplay){pause();}
+    else start();
+  }).catch(error=>{el('error').hidden=false;el('error').textContent=error.message;status.textContent='素材加载失败';console.error(error);});
+})();
+</script>
+</body>
+</html>

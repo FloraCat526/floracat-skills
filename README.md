@@ -1,6 +1,6 @@
 # FloraCat Skills
 
-用于技术内容创作，支持架构图、微信公众号封面和正文排版。
+用于技术内容创作，支持架构图、微信公众号封面、正文排版和图片元素拼合动画。
 
 ## Skills
 
@@ -9,6 +9,7 @@
 | [floracat-architecture-diagram](skills/floracat-architecture-diagram/SKILL.md) | 生成或修改中文架构图、流程图和时序图，输出可直接打开的 HTML/SVG。 |
 | [floracat-wechat-cover](skills/floracat-wechat-cover/SKILL.md) | 使用小沅 IP，根据文章、标题或架构图生成公众号双封面。 |
 | [floracat-wechat-layout](skills/floracat-wechat-layout/SKILL.md) | 按「诗与沅方」风格排版公众号正文，输出可复制的 HTML。 |
+| [image-layer-assembly](skills/image-layer-assembly/SKILL.md) | 将图片拆成完整背景与透明元素，按路径拼合，输出离线 HTML 和最终 PNG。 |
 
 ## 公众号封面
 
@@ -39,6 +40,7 @@ Codex 调用示例：
 $floracat-wechat-cover 根据这篇文章生成蓝紫色场景化公众号封面。
 $floracat-wechat-layout 按「诗与沅方」的风格排版这篇公众号正文。
 $floracat-architecture-diagram 把这套系统画成中文架构图。
+$image-layer-assembly 拆解这张图，让元素从不同方向依次拼合，输出 HTML。
 ```
 
-公众号封面需要支持参考图的图片生成或编辑能力；图片拼接需要 Python 3 和 Pillow。完整流程见各 skill 的 `SKILL.md`。
+公众号封面需要支持参考图的图片生成或编辑能力；图片拼接需要 Python 3 和 Pillow。图片元素拆解需要图像编辑能力，HTML 生成需要 Node.js，无需 npm 安装。完整流程见各 skill 的 `SKILL.md`。
