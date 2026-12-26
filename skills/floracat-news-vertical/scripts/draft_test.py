@@ -56,6 +56,61 @@ class DraftTests(unittest.TestCase):
     def run_cli(self, *args):
         draft.main([str(self.root), *args])
 
+    def test_direct_topic_offline(self):
+        flags = ["--topic", TITLE, "--url", URL, "--summary", "截图中的主张需查原文", "--confirm-video"]
+        with patch.object(draft, "deepseek") as send:
+            for theme, expected in (([], "night"), (["--theme", "晴空蓝"], "sky"), (["--theme", "auto"], "auto")):
+                out = self.root / expected
+                draft.main([str(out), *flags, *theme])
+                self.assertEqual({p.name for p in out.iterdir()}, {"request.json", "brief.md"})
+                data = json.loads((out / "request.json").read_text())
+                self.assertEqual(draft.evidence(out)["topic_title"], TITLE)
+                self.assertEqual(data["theme"], expected)
+                self.assertEqual(data["theme_explicit"], bool(theme))
+                self.assertEqual(data["source_urls"], [URL])
+                self.assertEqual(data["selection_origin"], "direct_user_request")
+                self.assertFalse({"tool_evidence", "report_date", "batch_id", "automation_id"} & data.keys())
+                self.assertNotEqual(data["video_format"], "tool_demo")
+                brief = (out / "brief.md").read_text()
+                for word in (TITLE, URL, "截图中的主张需查原文", "全片固定两行", "我们下期见", "evidence_links"):
+                    self.assertIn(word, brief)
+            send.assert_not_called()
+
+    def test_direct_topic_guards(self):
+        out = self.root / "new"
+        fields = ["--topic", TITLE, "--url", URL, "--summary", "选题摘要"]
+        confirm = ["--confirm-video"]
+        with patch.object(draft, "deepseek") as send:
+            for args in (fields, fields[:4] + confirm, fields[:2] + fields[4:] + confirm,
+                         fields[:5] + [" "] + confirm, fields + confirm + ["--deepseek"],
+                         fields + confirm + ["--theme", "red"], ["--theme", "auto"], confirm,
+                         fields[:3] + [URL + "?token=test"] + fields[4:] + confirm):
+                with self.subTest(args=args), self.assertRaises(SystemExit):
+                    draft.main([str(out), *args])
+                self.assertFalse(out.exists())
+            for name in ("request.json", "brief.md", draft.LESSON):
+                dest = self.root / ("existing-" + name)
+                dest.mkdir()
+                existing = dest / name
+                existing.write_text("保留")
+                with self.subTest(name=name), self.assertRaises(SystemExit):
+                    draft.main([str(dest), *fields, *confirm])
+                self.assertEqual(list(dest.iterdir()), [existing])
+                self.assertEqual(existing.read_text(), "保留")
+            send.assert_not_called()
+
+    def test_public_url(self):
+        for url in (URL, "https://例子.测试/文档", URL + "?id=3#demo",
+                    "https://github.com/NVlabs/nanolize/tree/code2video-rally"):
+            self.assertTrue(draft.public_url(url), url)
+        for url in (None, 4, [], "", "file:///tmp/a", "https://", "https://us:pw@example.org/",
+                    "https://localhost", "http://[::1]", "http://127.0.0.1/a", "https://[bad",
+                    "https://example.org:65536", "http://example.org:abc", "http://example..org/",
+                    URL + " a", URL + "\\b", URL + "?api_key=123", URL + "?%74oken=1",
+                    URL + "#access_token=x", URL + "?X-Amz-Signature=1", URL + "?x=1&password=2"):
+            with self.subTest(url=url):
+                self.assertFalse(draft.public_url(url))
+
     def test_guard(self):
         with patch.object(draft, "deepseek") as send:
             for change in (dict(confirmed_by_user=1), dict(confirmed_by_user="true"),
@@ -94,10 +149,48 @@ class DraftTests(unittest.TestCase):
 
     def test_content_rules(self):
         for bad in (dict(title="换题"), dict(aspect_ratio="16:9"), dict(source_urls=[]),
-                    dict(headline=["只有一行"]), dict(slides=[]), dict(total_seconds=150),
+                    dict(headline=["只有一行"]), dict(slides=[]), dict(total_seconds=151),
                     dict(publishing_caption="来看看 https://elsewhere.org")):
             with self.subTest(change=bad), self.assertRaises(ValueError):
                 draft.validate(example() | bad, draft.evidence(self.root))
+
+    def test_two_line_and_legacy_drafts(self):
+        row = draft.evidence(self.root)
+        draft.validate(example(), row)
+        for title, lines, count, seconds in (
+                ("看懂 Skydive 前世今生，从苹果的快捷指令讲起", ["看懂 Skydive 前世今生", "从苹果的快捷指令讲起"], 9, 139),
+                ("英伟达开源 AI 视频新玩法，用代码生成可编辑的3D世界", ["英伟达开源 AI 视频新玩法", "用代码生成可编辑的3D世界"], 10, 119),
+                (TITLE, ["AI 资讯", "工作量如何评估"], 12, 150)):
+            package = example() | dict(title=title, headline=lines, total_seconds=seconds)
+            slides = package["slides"]
+            slides.extend(dict(slides[0], slide_no=i) for i in range(6, count + 1))
+            draft.validate(package, row | {"topic_title": title})
+        for lines in (["AI\n标题", "测试"], ["一", "二", "三", "四"], ["过长" * 9, "其他"]):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                draft.validate(example() | dict(headline=lines), row)
+        slides.append(dict(slides[0], slide_no=13))
+        with self.assertRaises(ValueError):
+            draft.validate(package, row)
+
+    def test_evidence_links_only_on_manually_written_slides(self):
+        row = draft.evidence(self.root)
+        package = example()
+        slide = package["slides"][0]
+        extra = "https://example.net/demo"
+        slide["evidence_links"] = [URL, extra]
+        draft.validate(package, row)
+        with self.assertRaises(ValueError):
+            draft.validate(package, row, allow_evidence_links=False)
+        with self.assertRaises(ValueError):
+            draft.validate(package | dict(evidence_links=[extra]), row)
+        for links in (None, extra, {"url": URL}, [extra, URL + "?signature=abc"], ["file:///tmp/q"]):
+            slide["evidence_links"] = links
+            with self.subTest(links=links), self.assertRaises(ValueError):
+                draft.validate(package, row)
+        slide["evidence_links"] = [extra]
+        slide["source_urls"] = [extra]
+        with self.assertRaises(ValueError):
+            draft.validate(package, row)
 
     def fake_api(self, result):
         (self.root / ".env").write_text(f"DEEPSEEK_API_KEY={KEY}\nDEEPSEEK_BASE_URL=http://example.org")

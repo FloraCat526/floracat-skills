@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import from_codex
 import topics
+from themes import resolve
 
 
 def put(path, obj):
@@ -81,6 +82,7 @@ class TopicsTest(unittest.TestCase):
         self.assertFalse((self.out / "request.json").exists())
         path = self.out / "topic.json"
         pending = topics.read_json(path)
+        self.assertEqual(pending["theme"], "night")
         self.assertIs(pending["confirmed_by_user"], False)
         self.assertFalse(pending["approval_source"])
         self.assertEqual(pending["generation_channels"], [])
@@ -88,6 +90,7 @@ class TopicsTest(unittest.TestCase):
         approved = self.base / "approved"
         self.call("--topic", path, "--confirm-video", "--out", approved, "--title", "新标题")
         row = topics.read_json(approved / "request.json")
+        self.assertEqual(row["theme"], "night")
         self.assertEqual(row["topic_title"], "新标题")
         self.assertEqual(row["editor_notes"], "突出产品边界")
         self.assertEqual(row["topic_angle"], "产品边界")
@@ -111,10 +114,30 @@ class TopicsTest(unittest.TestCase):
             self.assertEqual(topics.read_json(approved / "request.json")["theme"],expected)
         self.reject("--pick",1,"--theme","V1","--out",self.base / "wrong_theme")
 
+    def test_legacy_topics_and_explicit_auto(self):
+        self.call("--pick", 1, "--out", self.out, "--theme", "auto")
+        path = self.out / "topic.json"
+        entry = topics.read_json(path)
+        self.assertIs(entry["theme_explicit"], True)
+        legacy = {k: v for k, v in entry.items() if k not in ("theme", "theme_explicit")}
+        for index, (item, expected, style) in enumerate((
+            (entry, "auto", "sky"),
+            (legacy, "night", "night"),
+            (dict(legacy, theme="auto"), "night", "night"),
+            (dict(legacy, theme="A"), "sky", "sky"),
+        )):
+            put(path, item)
+            approved = self.base / f"approved-{index}"
+            self.call("--topic", path, "--confirm-video", "--out", approved)
+            record = topics.read_json(approved / "request.json")
+            self.assertEqual(record["theme"], expected)
+            self.assertEqual(resolve(None, record, dict(mode="daily")), style)
+
     def test_direct_and_no_overwrite(self):
         self.call("--digest", self.digest, "--pick", 1, "--out", self.out, "--confirm-video")
         path = self.out / "request.json"
         saved = topics.read_json(path)
+        self.assertEqual(saved["theme"], "night")
         self.assertEqual(saved["editor_notes"], "")
         self.assertEqual(saved["source_urls"], [self.data["items"][0]["url"]])
         self.reject("--pick", 1, "--out", self.out, "--confirm-video")

@@ -11,12 +11,14 @@ import re
 from urllib.parse import urlsplit
 
 from topics import candidates
+from themes import DEFAULT_THEME
 
 OPTIONS = (
-    ("auto", "按内容选择", "请按内容选模板，日常用晴空蓝，技术深度解读用星夜蓝。"),
-    ("sky", "A 晴空蓝", "本期指定 A 晴空蓝模板。"),
     ("night", "B 星夜蓝", "本期指定 B 星夜蓝模板。"),
+    ("sky", "A 晴空蓝", "本期指定 A 晴空蓝模板。"),
+    ("auto", "按内容选择", "仅本期按内容选模板，日常用晴空蓝，技术深度解读用星夜蓝。"),
 )
+DEFAULT_PROMPT = next(prompt for key, _, prompt in OPTIONS if key == DEFAULT_THEME)
 
 
 STYLE = """
@@ -194,7 +196,7 @@ def item_html(item, index, day, report):
   <div class="command">
     <details>
       <summary>查看口令</summary>
-      <textarea aria-label="第 {index} 条视频口令" readonly rows="5" data-base="{escape(command)}">{escape(command + OPTIONS[0][2])}</textarea>
+      <textarea aria-label="第 {index} 条视频口令" readonly rows="5" data-base="{escape(command)}">{escape(command + DEFAULT_PROMPT)}</textarea>
     </details>
     <div class="notice" role="status" aria-live="polite"></div>
   </div>
@@ -210,7 +212,7 @@ def render(digest):
     rows = "".join(item_html(item, i, day, report) for i, item in enumerate(items, 1))
     choices = "".join(
         f'<label><input type="radio" name="theme" value="{key}" data-prompt="{escape(prompt)}"'
-        f'{" checked" if key == "auto" else ""}><span>{escape(label)}</span></label>'
+        f'{" checked" if key == DEFAULT_THEME else ""}><span>{escape(label)}</span></label>'
         for key, label, prompt in OPTIONS
     )
     script_hash = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
@@ -234,9 +236,9 @@ def render(digest):
   <div class="picker" hidden>
     <strong id="template-label">视频模板</strong>
     <div role="radiogroup" class="options" aria-labelledby="template-label" aria-describedby="template-note">{choices}</div>
-    <p id="template-note">日常用晴空蓝，技术深度解读用星夜蓝。手动选择优先。</p>
+    <p id="template-note">默认使用星夜蓝。手动选择只对本期生效。</p>
   </div>
-  <noscript>默认按内容选择模板。可在复制口令后，手动指定晴空蓝或星夜蓝。</noscript>
+  <noscript>默认使用星夜蓝。可在复制口令后改为晴空蓝或按内容选择。</noscript>
   <p class="guide">选好一条，复制口令后到 Codex 粘贴并发送。复制不会启动制作或发布。</p>
   {rows}
 </main>

@@ -6,10 +6,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from datetime import datetime
 import imageio_ffmpeg
-from screen import W,H,A,B,Image
-import blue
+from screen import W,H,Image
+import blue, branding, delivery
 from themes import NAMES, normalize
-from draft import evidence
+from draft import evidence, public_url
 from local_settings import ASR_HOME, VOICE_NAME
 HOME=Path.home()
 _runtime=HOME/'.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3.12'
@@ -42,7 +42,8 @@ def default_shots(sl,cuts,assets):
     n=sl['slide_no']
     hint=sl.get('eyebrow') or 'AI 资讯喵'
     lines=[sl['title']]+[x for x in sl['bullets'] if x.strip()][:3]
-    pics=sorted(x for x in assets.glob(f'{n:02d}.*') if x.suffix.lower() in {'.jpg','.png','.webp','.jpeg','.mp4','.mov'})
+    pics=sorted((x for x in assets.glob(f'{n:02d}.*') if x.suffix.lower() in {'.jpg','.png','.webp','.jpeg','.mp4','.mov'}),
+                key=lambda x:(x.suffix.lower() not in ('.mp4','.mov'), x.name))
     cover=1 if pics and len(cuts)>1 else 0
     result=[]
     if pics:
@@ -55,7 +56,7 @@ def default_shots(sl,cuts,assets):
         result.append(dict(at=at,kind='list',label=hint,lines=lines,focus=i+1))
     return result
 
-def prepare(run,theme=None,design=None):
+def prepare(run,theme=None,design=None,*,require_media=True):
     req=evidence(run)
     data=read(run/'04-course-video.json')
     check(data['source_urls']==[req['url']] and data['title'].strip()==req['topic_title'].strip(),'选题或引用与确认记录不一致')
@@ -69,30 +70,47 @@ def prepare(run,theme=None,design=None):
     spec=read(design) if design is not None else None
     cfg=blue.config(data,read(run/'request.json'),spec,theme)
     data['design']=cfg
+    avatar=branding.resolve(run,cfg)
     words=[];shots=[];idx=[];texts=[]
     for n,sl in enumerate(data['slides'],1):
         check(sl.get('slide_no',n)==n and sl.get('source_urls',data['source_urls']) in ([],data['source_urls']),f'第 {n} 段编号或出处不符')
+        refs=sl.get('evidence_links',[])
+        check(isinstance(refs,list) and all(public_url(link) for link in refs),f'第 {n} 段补充来源无效')
         sl['slide_no']=n
         txt=sl['narration'].strip()
         cuts=sl.get('cuts') or split(txt)
         check(cuts and all(s.strip() for s in cuts) and re.sub(r'\s','',''.join(cuts))==re.sub(r'\s','',txt),f'第 {n} 段字幕与口播不一致')
         seq=sl.get('shots') or default_shots(sl,cuts,run/'assets')
-        check(bool(seq) and seq[0]['at']==0 and [s['at'] for s in seq]==sorted(set(s['at'] for s in seq)) and seq[-1]['at']<len(cuts),f'第 {n} 段分镜位置有误')
+        if not sl.get('shots') and n==len(data['slides']) and cuts[-1].strip().rstrip('。！!') in ('我们下期见','下期见'):
+            seq=[q for q in seq if q['at']<len(cuts)-1]+[dict(at=len(cuts)-1,kind='signoff')]
+        check(bool(seq) and all(type(q.get('at'))==int for q in seq) and seq[0]['at']==0 and [s['at'] for s in seq]==sorted(set(s['at'] for s in seq)) and seq[-1]['at']<len(cuts),f'第 {n} 段分镜位置有误')
         for s in seq:
             shot={**s,'at':s['at']+len(words),'slide':n}
-            if shot['kind'] in ('photo','clip'):safe_asset(run,shot['asset'])
-            else:blue.panel(shot,1,cfg['theme']=='night')
+            if shot['kind'] in ('photo','clip','wipe'):
+                safe_asset(run,shot['asset'],required=require_media)
+                if shot['kind']=='wipe':
+                    safe_asset(run,shot['right_asset'],required=require_media)
+                    labels=shot.get('labels')
+                    if labels is not None:
+                        check(isinstance(labels,list) and len(labels)==2 and all(isinstance(v,str) and v.strip()
+                              and v.splitlines()==[v] for v in labels),'对比标签须为两个短词')
+                        blue.wipe(Image.new('RGB',(960,704)),Image.new('RGB',(960,704)),.5,labels)
+                for field in ('offset','right_offset'):
+                    if field in shot:
+                        value=float(shot[field])
+                        check(math.isfinite(value) and value>=0,'素材起点须为非负秒数')
+            else:blue.panel(shot,1,cfg['theme']=='night',avatar)
             shots.append(shot)
         idx.append(len(words));words.extend(cuts);texts.append(txt)
     overrides=data.get('caption_overrides',{})
     for k,v in overrides.items():
         check(str(k).isdigit() and int(k)<len(words) and isinstance(v,str) and v.strip(), '显示字幕覆盖项有误')
-    base=blue.validate(cfg,[overrides.get(str(i),word) for i,word in enumerate(words)])
+    base=blue.validate(cfg,[overrides.get(str(i),word) for i,word in enumerate(words)],avatar)
     return data,words,idx,shots,'\n'.join(texts),base
-def safe_asset(run,name):
+def safe_asset(run,name,*,required=True):
     root=(run/'assets').resolve()
     p=(root/name).resolve()
-    check(p.is_file() and root in p.parents,'未找到本期本地素材 '+str(name))
+    check(not Path(name).is_absolute() and root in p.parents and (not required or p.is_file()),'请检查本期 assets 内的素材 '+str(name))
     return p
 def voice_api(text,out,profile):
     check(VOICE_NAME,"使用 API 前请在本机设置已获授权的 FLORA_VOICE_NAME。")
@@ -140,7 +158,7 @@ def stamp(sec):
     return f'{x//3600000:02}:{x//60000%60:02}:{x//1000%60:02},{x%1000:03}'
 def make_timeline(data,ix,shots,rows,dur,out,voice):
     # Display holds through the short quiet gap. Retain the acoustic boundaries separately.
-    edges=[0]+[round(max(0,r['start']-.05)*FPS) for r in rows[1:]]+[math.ceil(dur*FPS)]
+    edges=[0]+[round(max(0,r['start']-.05)*FPS) for r in rows[1:]]+[math.ceil(dur*FPS-1e-8)]
     srt=[]
     for j,r in enumerate(rows):
         check(edges[j+1]>edges[j],f'第 {j+1} 句过短')
@@ -152,6 +170,11 @@ def make_timeline(data,ix,shots,rows,dur,out,voice):
         rg=rows[ix[i]:ix[i+1] if i+1<len(ix) else None]
         slides.append(dict(slide_no=i+1,title=sl['title'],start=rg[0]['start'],duration=round(rg[-1]['end']-rg[0]['start'],3),motion=sl.get('motion','focus'),captions=rg))
     plan=[dict(start_frame=edges[s['at']],kind=s['kind'],slide=s['slide'],caption_index=s['at']) for s in shots]
+    for i,item in enumerate(plan):
+        item['end_frame']=plan[i+1]['start_frame'] if i+1<len(plan) else edges[-1]
+        item['frames']=item['end_frame']-item['start_frame']
+        for field in ('asset','right_asset','offset','right_offset'):
+            if field in shots[i]:item[field]=shots[i][field]
     timing=dict(title=data['title'],tts_provider=voice['provider'],voice=voice['name'],duration=round(dur,4),fps=FPS,frames=edges[-1],slides=slides,shots=plan)
     write(out/'timeline.json',timing)
     (out/'captions.srt').write_text('\n'.join(srt),encoding='utf8')
@@ -159,15 +182,29 @@ def make_timeline(data,ix,shots,rows,dur,out,voice):
 @contextlib.contextmanager
 def clip_reader(root,s):
     path=safe_asset(root,s['asset'])
-    command=[FF,'-v','error','-nostdin','-stream_loop','-1','-ss',str(float(s.get('offset',0))),'-i',str(path),'-an','-vf',f'fps={FPS},scale={A}:{B}:force_original_aspect_ratio=increase,crop={A}:{B}', '-f','rawvideo','-pix_fmt','rgb24','pipe:1']
+    A,B=blue.AW,blue.AH
+    limit=s.get('_frames')
+    count=0
+    command=[FF,'-v','error','-nostdin','-stream_loop','-1','-ss',str(float(s.get('offset',0))),
+             '-i',str(path),'-an','-vf',f'fps={FPS},scale={A}:{B}:force_original_aspect_ratio=increase,crop={A}:{B}']
+    if limit is not None:command+=['-frames:v',str(limit)]
+    command+=['-f','rawvideo','-pix_fmt','rgb24','pipe:1']
     p=subprocess.Popen(command,stdout=subprocess.PIPE)
     def get():
+        nonlocal count
         buf=p.stdout.read(A*B*3)
         check(len(buf)==A*B*3,'无法读取视频素材 '+path.name)
+        count+=1
         return Image.frombytes('RGB',(A,B),buf)
-    try:yield get
+    try:
+        yield get
+        if count==limit:check(p.wait()==0,'素材解码失败 '+path.name)
     finally:
-        p.terminate();p.stdout.close();p.wait()
+        # A cancelled render may leave a read-only decoder blocked on an unfinished frame.
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        p.stdout.close()
 def render(story,ix,mix,out,copy_audio=False):
     edges=story.edges
     audio_args=['-c:a','copy'] if copy_audio else ['-c:a','aac','-b:a','192k']
@@ -218,7 +255,8 @@ def restyle(args,run,data,words,ix,shots,bg):
     dest.parent.mkdir(parents=True,exist_ok=True)
     if args.still is not None:
         check(dest.suffix.lower()=='.png' and 0<=args.still<len(shots),'指定正确的镜头序号和新 PNG 文件名')
-        with dest.open('xb') as f:story.still(args.still).save(f,format='PNG')
+        still=story.still(args.still)
+        with dest.open('xb') as f:still.save(f,format='PNG')
     else:
         check(dest.suffix.lower()=='.mp4','输出文件名应为 MP4')
         with tempfile.TemporaryDirectory(dir=dest.parent,prefix='.restyle-') as d:
@@ -231,19 +269,68 @@ def restyle(args,run,data,words,ix,shots,bg):
             os.link(new,dest)
     print(NAMES[data['design']['theme']],dest)
 
+def timed_voice(audio,speed,words,temp,tail,cache):
+    """Reuse exact voice and cuts only. Render-time caption spellings do not change the audio."""
+    key=dict(source=sha(audio),speed=speed,tail=tail,cuts=words.copy(),fps=FPS)
+    if (cache/'key.json').is_file():
+        old=read(cache/'key.json')
+        if all(old.get(k)==v for k,v in key.items()):
+            wav=cache/'voice.wav'
+            check(sha(wav)==old['voice_sha256'] and sha(cache/'rows.json')==old['rows_sha256'],
+                  '对时文件已变动，请核对 timing 目录或在新目录重新对时。')
+            return wav,wav_seconds(wav),read(cache/'rows.json'),True
+    wav,dur,rows=voice_edit(audio,speed,words,temp)
+    frames=math.ceil(dur*FPS-1e-8)+round(tail*FPS)
+    padded=temp/'padded.wav'
+    ff('-i',wav,'-af',f'apad=whole_len={frames*(48000//FPS)}','-ar',48000,'-ac',1,padded)
+    return padded,wav_seconds(padded),rows,False
+
+def preview(args,run,data,words,ix,shots,bg):
+    """Draft layout before voice generation. Indicative durations never enter the final timeline."""
+    check(not args.audio and not args.profile,'排版预览无需音频或配音')
+    check(args.out is not None and args.out.suffix.lower()=='.png','请用 --out 指定新 PNG 文件')
+    j=args.still if args.still is not None else 0
+    check(0<=j<len(shots),'镜头序号从 0 开始，请检查 --still 参数')
+    dest=args.out.expanduser().resolve()
+    check(not dest.exists(),'保留已有文件，请更换预览文件名')
+    display=[data.get('caption_overrides',{}).get(str(i),w) for i,w in enumerate(words)]
+    edges=[i*FPS for i in range(len(words)+1)]
+    story=blue.Story(run,data['design'],ix,edges,shots,display,clip_reader,bg)
+    frame=story.still(j)
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    with dest.open('xb') as f:frame.save(f,format='PNG')
+    print(NAMES[data['design']['theme']],dest)
+
 def build(args):
     run=args.directory.expanduser().resolve()
-    data,words,ix,shots,text,bg=prepare(run,args.theme,args.design)
+    data,words,ix,shots,text,bg=prepare(run,args.theme,args.design,require_media=args.command in ('render','restyle'))
+    if args.command=='preview':
+        return preview(args,run,data,words,ix,shots,bg)
     if args.command=='restyle':
         return restyle(args,run,data,words,ix,shots,bg)
-    check(args.out is None and args.still is None,'--out 和 --still 仅供 restyle 使用')
+    check(args.out is None and args.still is None,'--out 和 --still 仅供 preview 或 restyle 使用')
     target=run/'course-video'
     if args.command=='script':
         with (run/'口播稿.txt').open('x',encoding='utf-8') as f:f.write(text+'\n')
         print(run/'口播稿.txt');return
-    check(not target.exists(),'保留已有成片。请在新的选题目录制作，或将原 course-video 文件夹移走后再渲染。')
+    check(not target.exists(),'保留已有成片，请在新的选题目录制作。')
+    check(.9<=args.speed<=1.25,'语速设置应在 0.9 至 1.25 之间')
+    check(0<=args.tail<=5,'片尾停留秒数请设在 0 到 5 之间')
+    cache=run/'timing'
+    if args.command=='time':
+        check(not args.profile,'对时只使用已导入的录音')
+        check(not cache.exists(),'已有对时记录，请复用或另存后再对时。')
+    else:
+        for name in delivery.FILES:
+            dest=run/name
+            if name=='口播稿.txt' and dest.is_file() and not dest.is_symlink() and dest.read_text(encoding='utf8').strip()==text.strip():continue
+            check(not dest.exists() and not dest.is_symlink(),'为保留现有文件，请另存后再渲染：'+name)
+    avatar=branding.resolve(run,data['design'],save=args.command=='render')
+    if avatar is None:print('本机未配置公众号头像，草稿将仅显示文字署名。',file=sys.stderr)
+    elif args.command=='render':
+        data['design']['closing_avatar']='assets/'+avatar.relative_to((run/'assets').resolve()).as_posix()
     assets=run/'assets';assets.mkdir(exist_ok=True)
-    track=safe_asset(run,data['music']) if data.get('music') else None
+    track=safe_asset(run,data['music']) if args.command=='render' and data.get('music') else None
     if args.profile:
         audio=assets/'Flora.wav'; voice_api(text,audio,args.profile)
         voice=dict(name=VOICE_NAME,provider='minimax-api')
@@ -251,15 +338,23 @@ def build(args):
         audio=(args.audio or assets/'Flora.wav').expanduser().resolve()
         check(audio.is_file(),'请传入本期旁白文件 --audio，或在 assets 下放入 Flora.wav。')
         voice=dict(name=args.voice,provider='minimax-web' if args.voice==VOICE_NAME else 'imported')
-    check(.9<=args.speed<=1.25,'语速设置应在 0.9 至 1.25 之间')
     with tempfile.TemporaryDirectory(dir=run,prefix='.building-') as d:
         temp=Path(d);out=temp/'course-video';out.mkdir()
-        wav,dur,rows=voice_edit(audio,args.speed,words,temp)
+        wav,dur,rows,reused=timed_voice(audio,args.speed,words,temp,args.tail,cache)
+        if args.command=='time':
+            shutil.copyfile(wav,out/'voice.wav')
+            write(out/'rows.json',rows)
+            write(out/'key.json',dict(source=sha(audio),speed=args.speed,tail=args.tail,cuts=words.copy(),fps=FPS,
+                                      voice_sha256=sha(wav),rows_sha256=sha(out/'rows.json')))
         for k,v in data.get('caption_overrides',{}).items():
             check(str(k).isdigit() and int(k)<len(words) and isinstance(v,str) and v.strip(), '显示字幕覆盖项有误')
             rows[int(k)]['spoken_text']=words[int(k)]
             rows[int(k)]['text']=words[int(k)]=v
         edges=make_timeline(data,ix,shots,rows,dur,out,voice)
+        if args.command=='time':
+            out.rename(cache)
+            print(f"{cache/'timeline.json'}   {dur:.2f} 秒，{len(shots)} 个镜头。")
+            return
         ff('-i',wav,'-c:a','libmp3lame','-b:a','160k',out/'audio.mp3')
         mix=wav
         if track:
@@ -280,20 +375,31 @@ def build(args):
 <h1>{title}</h1><video controls playsinline preload="metadata" src="video.mp4" poster="slides/slide-01.png"></video>
 <p>草稿待审核　·　{vd:.1f} 秒　·　AI 辅助制作</p><p><a href="video.mp4" download>下载视频</a><a href="captions.srt" download>字幕</a><a href="audio.mp3" download>纯旁白</a><a href="{link}" rel="noreferrer" target="_blank">原文</a></p></html>''',encoding='utf8')
         manifest=dict(status='rendered',review_status='草稿待审核',renderer='blue-vertical',theme=data['design']['theme'],theme_name=NAMES[data['design']['theme']],tts_provider=voice['provider'],voice=voice['name'],source_voice_sha256=sha(audio),speed=args.speed,music=track.name if track else None,resolution=[W,H],fps=fps,frames=nframes,video_duration_seconds=vd,audio_duration_seconds=dur,muxed_audio_seconds=ad,captions=len(rows),shots=len(shots),source_urls=data['source_urls'],lesson_sha256=sha(run/'04-course-video.json'),public_urls={},artifacts=[dict(path=str(p.relative_to(out)),size=p.stat().st_size,sha256=sha(p)) for p in sorted(out.rglob('*')) if p.is_file()])
+        manifest.update(title=data['title'],headline=data['design']['chapters'][0]['lines'],
+                        headline_layout=data['design'].get('headline_layout'),tail_seconds=round(args.tail*FPS)/FPS,
+                        avatar_sha256=sha(avatar) if avatar else None,reused_timing=reused,
+                        selection_origin=read(run/'request.json').get('selection_origin'),
+                        source_urls=list(dict.fromkeys(data['source_urls']+
+                            [url for slide in data['slides'] for url in slide.get('evidence_links',[])])))
         write(out/'render-manifest.json',manifest)
         out.rename(target)
+        try:
+            delivery.export(run)
+        except (OSError,ValueError,KeyError,TypeError,subprocess.CalledProcessError) as exc:
+            raise ValueError(f'成片已保存。请修复问题后用 delivery.py 单独补导出，无需重新配音：{exc}') from exc
         print(f"{target/'video.mp4'}   {vd:.2f} 秒，{len(rows)} 条字幕，{len(shots)} 个画面，草稿待审核。")
 if __name__=='__main__':
     pr=argparse.ArgumentParser(description=__doc__)
-    pr.add_argument('command',choices=['script','render','restyle']);pr.add_argument('directory',type=Path)
+    pr.add_argument('command',choices=['script','preview','time','render','restyle']);pr.add_argument('directory',type=Path)
     pr.add_argument('--theme',type=normalize,metavar='晴空蓝|星夜蓝|auto',help='覆盖选题时的模板选择')
-    pr.add_argument('--design',type=Path,help='本期分章和字幕强调词 JSON')
-    pr.add_argument('--out',type=Path,help='仅 restyle，新 MP4 路径')
-    pr.add_argument('--still',type=int,help='仅 restyle，按镜头序号出 PNG，从 0 开始')
+    pr.add_argument('--design',type=Path,help='本期固定标题与字幕强调词 JSON')
+    pr.add_argument('--out',type=Path,help='preview 输出新 PNG，restyle 输出新 MP4 或 PNG')
+    pr.add_argument('--still',type=int,help='preview 或 restyle 按镜头序号出 PNG，从 0 开始')
     group=pr.add_mutually_exclusive_group()
     group.add_argument('--audio',type=Path)
     group.add_argument('--profile',help='调用已配置的 MiniMax API 音色档案，可能计费。')
     pr.add_argument('--voice',default=VOICE_NAME or '本地录音',help='导入录音的音色说明')
-    pr.add_argument('--speed',type=float,default=1.08)
+    pr.add_argument('--speed',type=float,default=1.12,help='旁白后期语速，默认 1.12')
+    pr.add_argument('--tail',type=float,default=.9,help='片尾额外停留秒数，默认 0.9')
     try:build(pr.parse_args())
     except (OSError,ValueError,KeyError,TypeError,subprocess.CalledProcessError) as exc:pr.error(str(exc))

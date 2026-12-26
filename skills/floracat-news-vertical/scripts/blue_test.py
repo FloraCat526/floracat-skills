@@ -1,17 +1,26 @@
 import unittest
 from pathlib import Path
-from PIL import ImageChops
+from PIL import ImageChops,ImageColor,Image
+import branding
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import blue
 from themes import normalize,resolve
 
 
 class ThemeTests(unittest.TestCase):
     def test_modes(self):
-        self.assertEqual(resolve(None,{},{}),'sky')
+        self.assertEqual(resolve(None,{},{}),'night')
         self.assertEqual(resolve('auto',{'category':'产品发布'},{}),'sky')
         self.assertEqual(resolve(None,{'source_type':'preprint'},{}),'night')
         self.assertEqual(resolve(None,{},dict(mode='deep')),'night')
-        self.assertEqual(resolve(None,{'source_type':'preprint'},dict(mode='daily')),'sky')
+        self.assertEqual(resolve(None,{'source_type':'preprint'},dict(mode='daily')),'night')
+        for value in (None,'','  ','auto','自动','按内容选择'):
+            self.assertEqual(resolve(None,{'theme':value},dict(mode='daily')),'night')
+        self.assertEqual(resolve(None,{'theme':'A'},dict(mode='deep')),'sky')
+        self.assertEqual(resolve(None,{'theme':'auto','theme_explicit':True},dict(mode='daily')),'sky')
+        self.assertEqual(resolve('auto',{'source_type':'paper'},{}),'night')
+        self.assertEqual(resolve('auto',{},dict(mode='deep')),'night')
 
     def test_precedence(self):
         self.assertEqual(resolve('晴空蓝',{'theme':'night'},dict(mode='deep')),'sky')
@@ -22,14 +31,16 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(normalize('B 星夜蓝'),'night')
         with self.assertRaises(ValueError):normalize('V2')
 
-    def test_single_caption_and_unoccupied_bottom(self):
+    def test_single_caption_and_centered_byline(self):
         for theme in ('sky','night'):
             data=dict(title='换一批任务，还管用吗？',slides=[{}],episode='基础模型')
             cfg=blue.config(data,{},choice=theme)
             base=blue.validate(cfg,['一个问题','下一个问题'])
             clean=blue.scenery(theme=='night')
             box=(0,1580,1080,1920)
-            self.assertIsNone(ImageChops.difference(base.crop(box),clean.crop(box)).getbbox())
+            l,t,r,b=ImageChops.difference(base.crop(box),clean.crop(box)).getbbox()
+            self.assertAlmostEqual((l+r)/2,540,delta=1)
+            self.assertAlmostEqual(1580+(t+b)/2,1723,delta=1)
             shots=[dict(kind='list',lines=['结论','第一点','第二点'],at=0)]
             story=blue.Story(Path('.'),cfg,[0],[0,2,5],shots,['一个问题','下一个问题'],None,base)
             for i,frame in enumerate(story.frames()):
@@ -37,7 +48,7 @@ class ThemeTests(unittest.TestCase):
                 blue.sub(reference,'一个问题' if i<2 else '下一个问题',[],theme=='night')
                 area=(0,1400,1080,1920)
                 self.assertIsNone(ImageChops.difference(frame.crop(area),reference.crop(area)).getbbox())
-                right=(965,195,1080,510)
+                right=(1021,195,1080,510)
                 self.assertIsNone(ImageChops.difference(frame.crop(right),clean.crop(right)).getbbox())
             self.assertEqual(i,4)
 
@@ -63,15 +74,13 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(blue.panel(shot,1,True).getpixel((18,18)),(251,253,255))
         self.assertNotEqual(blue.panel(shot,1,False).getpixel((18,18)),(251,253,255))
 
-    def test_corner_byline_and_plain_title(self):
+    def test_clear_top_and_legacy_chapter_titles(self):
         for theme in ('sky','night'):
             dark=theme=='night'
             cfg=blue.config(dict(title='如何验证新方法有效？',slides=[dict(title='开场'),dict(title='结果')]),{},dict(series='旧栏目名'),theme)
             base=blue.background(cfg)
             top=(0,0,1080,186)
             ref=blue.scenery(dark).copy()
-            blue.ImageDraw.Draw(ref).rectangle((60,62,68,111),'#3986ff' if dark else '#1263ee')
-            blue.txt(blue.ImageDraw.Draw(ref),84,87,'诗与沅方',38,'#e9f3ff' if dark else '#193c66','m')
             self.assertIsNone(ImageChops.difference(base.crop(top),ref.crop(top)).getbbox())
             headings=[{'slide':1,'lines':['Agent 改进自己','换一批任务','还管用吗？']},
                       {'slide':2,'lines':['练习时进步了','换成新题','得分还涨吗？']}]
@@ -105,9 +114,9 @@ class ThemeTests(unittest.TestCase):
         for dark in (True,False):
             frame=blue.scenery(dark).copy()
             blue.masthead(frame,dark)
-            blue.title(frame,['练习时进步了','换成新题','得分还涨吗？'],dark)
+            blue.title(frame,['换成新题','得分还涨吗？'],dark)
             blue.sub(frame,'只提高了 0.55 个百分点。',['0.55 个百分点'],dark)
-            mark=frame.getpixel((64,90))
+            mark=ImageColor.getrgb(blue.heading_blue(dark))
             title=frame.crop((0,410,1080,530))
             caption=frame.crop((0,1410,1080,1580))
             self.assertIn(mark,{rgb for _,rgb in title.getcolors(200000)})
@@ -136,7 +145,7 @@ class ThemeTests(unittest.TestCase):
             clean=blue.scenery(dark)
             base=clean.copy()
             blue.masthead(base,dark)
-            mark=base.getpixel((64,90))
+            mark=ImageColor.getrgb(blue.heading_blue(dark))
             for lines in (['Agent 改进自己','换一批任务','还管用吗？'],
                           ['权重没变','Agent 到底','改了什么？'],
                           ['练习时进步了','换成新题','得分还涨吗？']):
@@ -149,3 +158,66 @@ class ThemeTests(unittest.TestCase):
                     self.assertEqual(bbox[0],60)
                     self.assertLessEqual(bbox[2],1020)
                 self.assertGreater(sum(n for n,rgb in row.getcolors(200000) if rgb==mark),8000)
+
+    def test_fixed_title_across_shots(self):
+        for dark in (True, False):
+            title=['开源 AI 视频新玩法','用代码生成可编辑的3D世界']
+            cfg=blue.config(dict(slides=[{},{}],headline=title),{},choice='night' if dark else 'sky')
+            base=blue.background(cfg)
+            shots=[dict(kind='list',lines=['一','二'],at=i) for i in range(2)]
+            story=blue.Story(Path('.'),cfg,[0,1],[0,2,4],shots,['开头','结尾'],None,base)
+            original=story.still(0).crop((0,0,1080,560))
+            delta=ImageChops.difference(original,base.crop((0,0,1080,560)))
+            for top,y in ((245,334),(395,455)):
+                l,t,r,b=delta.crop((0,top,1080,top+150)).getbbox()
+                self.assertEqual(l,60)
+                self.assertLessEqual(r,1020)
+                self.assertAlmostEqual(top+(t+b)/2,y,delta=1)
+            for frame in story.frames():
+                self.assertIsNone(ImageChops.difference(original,frame.crop((0,0,1080,560))).getbbox())
+
+    def test_partial_accent_keeps_prefix_and_suffix(self):
+        text=['看懂 AI 的变化','从这个例子讲起']
+        im=blue.scenery(True).copy()
+        blue.title(im,text,True,dict(highlight=['AI']))
+        hot=ImageColor.getrgb('#3986ff')
+        def colors(x,y,w):return {v for n,v in im.crop((x,y,x+w,y+100)).getcolors(200000)}
+        self.assertIn(hot,colors(250,283,120))
+        self.assertIn((255,255,255),colors(60,283,160))
+        self.assertIn((255,255,255),colors(380,283,300))
+        self.assertNotIn(hot,colors(60,404,900))
+        with self.assertRaises(ValueError):
+            blue.config(dict(headline=text,slides=[{}]),{},dict(headline_layout=dict(highlight=['不存在'])))
+        with self.assertRaises(ValueError):
+            blue.title(im,['标题'*100,'第二行'],True)
+
+    def test_private_avatar_copy_and_signoff(self):
+        with TemporaryDirectory() as tmp:
+            run=Path(tmp)/'run'
+            icon=Path(tmp)/'personal.png'
+            Image.new('RGB',(100,110),'red').save(icon)
+            with patch.object(branding,'setting',return_value=str(icon)):
+                self.assertEqual(branding.resolve(run,{}),icon)
+                self.assertFalse(run.exists())
+                saved=branding.resolve(run,{},save=True)
+                self.assertEqual(saved.read_bytes(),icon.read_bytes())
+                with self.assertRaises(ValueError):
+                    branding.resolve(run,{'closing_avatar':'assets/../../personal.png'})
+            self.assertEqual(saved,branding.resolve(run,{}))
+            self.assertEqual(saved,branding.resolve(run,dict(closing_avatar='assets/公众号头像.png')))
+            im=blue.background({'theme':'night'},saved)
+            self.assertEqual(im.getpixel((460,1723)),(255,0,0))
+            box=(0,1630,1080,1850)
+            a,b,c,d=ImageChops.difference(im.crop(box),blue.scenery(True).crop(box)).getbbox()
+            self.assertAlmostEqual((a+c)/2,540,delta=1)
+            self.assertAlmostEqual((b+d)/2+1630,1723,delta=1)
+            self.assertEqual(blue.panel({'kind':'signoff'},1,True,saved).getpixel((480,231)),(255,0,0))
+
+    def test_two_synchronized_clips(self):
+        left=Image.new('RGB',(960,704),'red')
+        right=Image.new('RGB',(960,704),'blue')
+        for f,expected in [(0,(255,0,0)),(1,(0,0,255))]:
+            panel=blue.wipe(left,right,f,['之前','之后'])
+            self.assertEqual(panel.getpixel((480,200)),expected)
+            self.assertEqual(panel.getpixel((50,350)),(255,0,0))
+            self.assertEqual(panel.getpixel((910,350)),(0,0,255))

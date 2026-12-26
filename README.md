@@ -9,7 +9,7 @@
 | [floracat-architecture-diagram](skills/floracat-architecture-diagram/SKILL.md) | 生成或修改中文架构图、流程图和时序图，输出可直接打开的 HTML/SVG。 |
 | [floracat-wechat-cover](skills/floracat-wechat-cover/SKILL.md) | 使用小沅 IP，根据文章、标题或架构图生成公众号双封面。 |
 | [floracat-wechat-layout](skills/floracat-wechat-layout/SKILL.md) | 按「诗与沅方」风格排版公众号正文，输出可复制的 HTML。 |
-| [floracat-news-vertical](skills/floracat-news-vertical/SKILL.md) | 从 Codex 日报选题，用晴空蓝或星夜蓝制作带单行字幕的 9:16 AI 资讯视频。 |
+| [floracat-news-vertical](skills/floracat-news-vertical/SKILL.md) | 从 Codex 日报或指定选题制作 9:16 AI 资讯视频，默认星夜蓝，支持动态对比、固定两行标题和头像片尾。 |
 | [image-layer-assembly](skills/image-layer-assembly/SKILL.md) | 将图片拆成完整背景与透明元素，按路径拼合，输出离线 HTML 和最终 PNG。 |
 
 ## 公众号封面
@@ -45,4 +45,4 @@ $floracat-news-vertical 用星夜蓝制作今天日报的第二个视频选题�
 $image-layer-assembly 拆解这张图，让元素从不同方向依次拼合，输出 HTML。
 ```
 
-公众号封面需要支持参考图的图片生成或编辑能力；图片拼接需要 Python 3 和 Pillow。图片元素拆解需要图像编辑能力，HTML 生成需要 Node.js，无需 npm 安装。竖屏视频使用 macOS 字体、Python 3.12 和 FFmpeg，日报任务与音色在本机配置。完整流程见各 skill 的 `SKILL.md`。
+公众号封面需要支持参考图的图片生成或编辑能力；图片拼接需要 Python 3 和 Pillow。图片元素拆解需要图像编辑能力，HTML 生成需要 Node.js，无需 npm 安装。竖屏视频使用 macOS 字体、Python 3.12 和 FFmpeg，日报任务、音色和公众号头像在本机配置。完整流程见各 skill 的 `SKILL.md`。

@@ -38,6 +38,8 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(json.dumps(digest), before)
         self.assertEqual(page.count('name="theme"'), 3)
         self.assertEqual(page.count(" checked>"), 1)
+        self.assertRegex(page, r'value="night" data-prompt="本期指定 B 星夜蓝模板。" checked>')
+        self.assertIn("<noscript>默认使用星夜蓝", page)
         for _, name, prompt in board.OPTIONS:
             self.assertIn(name, page)
             self.assertIn(prompt, page)
@@ -47,7 +49,7 @@ class BoardTest(unittest.TestCase):
             self.assertIn(f'2025-03-02 的「{topics.AUTOMATION_TITLE}」视频选题页第 {i} 条《{item["title_zh"]}》',
                           html.unescape(command))
             self.assertIn(f'href="{item["url"]}"', page)
-            self.assertTrue(command.endswith(board.OPTIONS[0][2]))
+            self.assertTrue(command.endswith("本期指定 B 星夜蓝模板。"))
         self.assertNotIn("<说明>", page)
         script = page.split("<script>")[1].split("</script>")[0]
         expected = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()

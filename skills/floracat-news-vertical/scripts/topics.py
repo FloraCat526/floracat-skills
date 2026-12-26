@@ -10,7 +10,7 @@ import re
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from themes import normalize
+from themes import DEFAULT_THEME, normalize, saved_theme
 from from_codex import AUTOMATION_ID, AUTOMATION_TITLE, BEIJING, field, timestamp
 
 
@@ -72,7 +72,7 @@ def selection(item):
     row.update(topic_title=row["topic_suggestion"] or row["title_zh"],
                topic_angle=field(item, "topic_angle", "why_it_matters", "summary_zh"),
                url=url, source_urls=[url], editor_notes="", video_format="hot_explain",
-               confirmed_by_user=False, approval_source="", generation_channels=[])
+               theme=DEFAULT_THEME, confirmed_by_user=False, approval_source="", generation_channels=[])
     return row
 
 
@@ -111,7 +111,7 @@ def main(argv=None):
     group.add_argument("--topic", type=Path, help="重新打开待确认的 topic.json")
     parser.add_argument("--date", type=date.fromisoformat, metavar="YYYY-MM-DD",
                         help="仅在明确回看历史日报时指定，默认北京时间今天")
-    parser.add_argument("--theme", type=normalize, metavar="晴空蓝|星夜蓝|auto", help="记录用户的模板选择，可在出片时覆盖")
+    parser.add_argument("--theme", type=normalize, metavar="晴空蓝|星夜蓝|auto", help="默认星夜蓝，指定 auto 时按内容选模板，可在出片时覆盖")
     parser.add_argument("--pick", type=int, help="按列表编号选择，从 1 开始")
     parser.add_argument("--title", help="本次视频标题")
     parser.add_argument("--angle", help="本次讲解角度")
@@ -129,7 +129,7 @@ def main(argv=None):
                     or item.get("approval_source") or item.get("source_urls") != [item.get("url")]):
                 raise ValueError("请使用包含单一原文且尚未确认的 topic.json。")
             row = {**selection(item), **provenance(item, expected)}
-            row["theme"] = normalize(item.get("theme", "auto"))
+            row["theme"] = saved_theme(item)
             for key in ("topic_title", "topic_angle", "editor_notes"):
                 row[key] = field(item, key)
         else:
@@ -151,7 +151,10 @@ def main(argv=None):
         for key, value in (("topic_title", args.title), ("topic_angle", args.angle), ("editor_notes", args.notes)):
             if value is not None:
                 row[key] = value.strip()
-        row["theme"] = args.theme or row.get("theme", "auto")
+        if args.theme is not None:
+            row["theme"] = args.theme
+        if row["theme"] == "auto":
+            row["theme_explicit"] = True
         if not row["topic_title"]:
             raise ValueError("请提供非空选题标题。")
         if args.confirm_video:
