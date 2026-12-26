@@ -1,0 +1,4 @@
+interface:
+  display_name: "诗与沅方 · AI 日报竖屏视频"
+  short_description: "从 Codex 日报取题，选晴空蓝或星夜蓝，使用 Flora 音色制作竖屏视频"
+  default_prompt: "用 $floracat-news-vertical 读取今天的全球 AI 研究与产品动态追踪，整理值得拍的选题。"
