@@ -154,6 +154,16 @@ class DraftTests(unittest.TestCase):
             with self.subTest(change=bad), self.assertRaises(ValueError):
                 draft.validate(example() | bad, draft.evidence(self.root))
 
+    def test_short_interview_duration(self):
+        row = draft.evidence(self.root)
+        package = example() | dict(headline=["一次关键选择", "团队怎么追回时间？"])
+        for seconds in (60, 87, 90, 150):
+            with self.subTest(seconds=seconds):
+                draft.validate(package | dict(total_seconds=seconds), row)
+        for invalid in (0, -1, True, "87", 87.5, 151):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                draft.validate(package | dict(total_seconds=invalid), row)
+
     def test_two_line_and_legacy_drafts(self):
         row = draft.evidence(self.root)
         draft.validate(example(), row)

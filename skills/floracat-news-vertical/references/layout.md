@@ -25,7 +25,7 @@ highlight 为标题里的原词组，保留前后文字。整行突出第二行�
 
 ## 讲稿与取证
 
-04-course-video.json 沿用 CourseVideoPackage。title 与 request.json 的 topic_title 一致，headline 为两行短标题数组。series_name 为「诗与沅方」，aspect_ratio 为 9:16。其他字段包括 episode、summary、voice、total_seconds、publishing_caption、source_label、art_credit 和 slides。music 可填本期 assets 下的原创音轨文件名。时长目标约两分钟，实际时长以配音为准。
+04-course-video.json 沿用 CourseVideoPackage。title 与 request.json 的 topic_title 一致，headline 为两行短标题数组。series_name 为「诗与沅方」，aspect_ratio 为 9:16。其他字段包括 episode、summary、voice、total_seconds、publishing_caption、source_label、art_credit 和 slides。music 可填本期 assets 下的原创音轨文件名。按内容估算 total_seconds，单一转折的短访谈可先按 60 至 90 秒试读，复杂演示可保留约两分钟。优先遵照用户指定的时长，成片以实际录音和必要的原声为准。
 
 顶层和每段的 source_urls 沿用本期已确认的一条主原文。手写稿可按段添加 evidence_links 记录其他直接依据，evidence_note 写清楚哪个数字、版本、演示、人物或引语出自哪里，哪些是推算和情境举例。art_credit 交代取用素材、原声处理、翻译和原创图解。核验项目时辨清开源代码、所需素材和可编辑成品的区别。核验数字时分清样本数与参与者、采样频率与成片帧率、模型费与总成本。
 
@@ -33,7 +33,7 @@ slides 共 5 至 12 段，依次写 slide_no、layout、eyebrow、title、subtit
 
 - cuts 按完整语义拆开 narration，拼接后还原口播。首句尽量连读，避免把产品名、人名或短语断成孤立字幕。每句通常 7 至 15 个字，混排时以实际宽度为准。
 - 顶层 caption_overrides 以全片从 0 起的字幕序号为键，记录读音和显示形式的等价转换。例如口播「每秒要采样四百八十次。」可显示为「每秒要采样 480 次。」。英文人名以可信读音和整句试听为准，字幕保留原拼写。口播和字幕有不同写法时，时间线同时保留 spoken_text 和 text。
-- 制作前检查第一句话和实拍画面能否共同证明亮点。随后让观众盯住一个具体细节，逐步拆出原因，用结果、限制或另一个真实场景收尾。操作演示优先连续动作，技术讲解可用同帧定格、局部放大、分屏对照、结构图、时间线等。通常每 2 至 5 秒调整画面，动作完整性优先。
+- 检查开场画面和首句是否一起交代了核心变化。随后让观众盯住一个具体细节，逐步拆出原因，用结果、限制或另一个真实场景收尾。操作演示优先连续动作，技术讲解可用同帧定格、局部放大、分屏对照、结构图、时间线等。通常每 2 至 5 秒调整画面，动作完整性优先。
 
 ## 镜头与时间线
 
