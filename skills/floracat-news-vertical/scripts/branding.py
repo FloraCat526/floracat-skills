@@ -63,7 +63,7 @@ def masthead(im, dark, avatar=None):
     txt(ImageDraw.Draw(mark), 90 if avatar else 0, 45, '诗与沅方', 38,
         '#e9f3ff' if dark else '#193c66', 'm')
     mark = mark.crop(mark.getbbox())
-    im.paste(mark, (round((im.width-mark.width)/2), 1723-mark.height//2), mark)
+    im.paste(mark, (round((im.width-mark.width)/2), 1683-mark.height//2), mark)
 
 
 def signoff(avatar, seconds, message='我们下期见'):

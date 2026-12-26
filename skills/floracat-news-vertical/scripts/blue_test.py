@@ -40,7 +40,7 @@ class ThemeTests(unittest.TestCase):
             box=(0,1580,1080,1920)
             l,t,r,b=ImageChops.difference(base.crop(box),clean.crop(box)).getbbox()
             self.assertAlmostEqual((l+r)/2,540,delta=1)
-            self.assertAlmostEqual(1580+(t+b)/2,1723,delta=1)
+            self.assertAlmostEqual(1580+(t+b)/2,1683,delta=1)
             shots=[dict(kind='list',lines=['结论','第一点','第二点'],at=0)]
             story=blue.Story(Path('.'),cfg,[0],[0,2,5],shots,['一个问题','下一个问题'],None,base)
             for i,frame in enumerate(story.frames()):
@@ -206,11 +206,11 @@ class ThemeTests(unittest.TestCase):
             self.assertEqual(saved,branding.resolve(run,{}))
             self.assertEqual(saved,branding.resolve(run,dict(closing_avatar='assets/公众号头像.png')))
             im=blue.background({'theme':'night'},saved)
-            self.assertEqual(im.getpixel((460,1723)),(255,0,0))
+            self.assertEqual(im.getpixel((460,1683)),(255,0,0))
             box=(0,1630,1080,1850)
             a,b,c,d=ImageChops.difference(im.crop(box),blue.scenery(True).crop(box)).getbbox()
             self.assertAlmostEqual((a+c)/2,540,delta=1)
-            self.assertAlmostEqual((b+d)/2+1630,1723,delta=1)
+            self.assertAlmostEqual((b+d)/2+1630,1683,delta=1)
             self.assertEqual(blue.panel({'kind':'signoff'},1,True,saved).getpixel((480,231)),(255,0,0))
 
     def test_two_synchronized_clips(self):
