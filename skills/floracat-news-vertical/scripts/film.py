@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from datetime import datetime
 import imageio_ffmpeg
-from screen import W,H,Image
+from screen import W,H,Image,photo
 import blue, branding, delivery
 from themes import NAMES, normalize
 from draft import evidence, public_url
@@ -86,8 +86,12 @@ def prepare(run,theme=None,design=None,*,require_media=True):
         check(bool(seq) and all(type(q.get('at'))==int for q in seq) and seq[0]['at']==0 and [s['at'] for s in seq]==sorted(set(s['at'] for s in seq)) and seq[-1]['at']<len(cuts),f'第 {n} 段分镜位置有误')
         for s in seq:
             shot={**s,'at':s['at']+len(words),'slide':n}
+            if any(k in shot for k in ('mark_lines','mark_span','mark_crop')):
+                check(shot['kind']=='photo' and 'mark_lines' in shot,'原文划线请使用 photo 镜头并提供 mark_lines')
             if shot['kind'] in ('photo','clip','wipe'):
                 safe_asset(run,shot['asset'],required=require_media)
+                if require_media and 'mark_lines' in shot:
+                    photo(run/'assets',shot)
                 if shot['kind']=='wipe':
                     safe_asset(run,shot['right_asset'],required=require_media)
                     labels=shot.get('labels')
@@ -173,7 +177,7 @@ def make_timeline(data,ix,shots,rows,dur,out,voice):
     for i,item in enumerate(plan):
         item['end_frame']=plan[i+1]['start_frame'] if i+1<len(plan) else edges[-1]
         item['frames']=item['end_frame']-item['start_frame']
-        for field in ('asset','right_asset','offset','right_offset'):
+        for field in ('asset','right_asset','offset','right_offset','mark_lines','mark_span','mark_crop'):
             if field in shots[i]:item[field]=shots[i][field]
     timing=dict(title=data['title'],tts_provider=voice['provider'],voice=voice['name'],duration=round(dur,4),fps=FPS,frames=edges[-1],slides=slides,shots=plan)
     write(out/'timeline.json',timing)

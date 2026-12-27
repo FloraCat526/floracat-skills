@@ -6,7 +6,7 @@ from unittest.mock import patch
 import contextlib,io
 from PIL import Image
 import film
-from screen import W,H,A,B,render_panel
+from screen import W,H,A,B,render_panel,photo,photo_frame
 
 class VerticalTest(unittest.TestCase):
     def setUp(self):
@@ -42,6 +42,43 @@ class VerticalTest(unittest.TestCase):
         with self.assertRaises(ValueError):film.prepare(self.r)
     def test_stamps(self):
         self.assertEqual(film.stamp(59.9997),'00:01:00,000')
+
+    def test_source_sweep_is_ordered_and_keeps_ink_and_context(self):
+        src=Image.new('RGB',(A+30,B+50),'white')
+        src.putpixel((45,48),(0,0,0))
+        src.save(self.r/'post.png')
+        shot=dict(kind='photo',asset='post.png',mark_crop=[20,30,A+20,B+30],
+                  mark_lines=[[30,40,330,60],[30,90,130,110]],mark_span=[.25,.75])
+        prepared=photo(self.r,shot)
+        clean,mid,next_row,end,hold=[photo_frame(prepared,shot,f) for f in (0,.5,.6875,.75,1)]
+        white=(255,255,255)
+        yellow=(255,226,133)
+        self.assertEqual(clean.getpixel((20,15)),white)
+        self.assertEqual(mid.getpixel((25,18)),(0,0,0))
+        self.assertEqual(mid.getpixel((209,15)),yellow)
+        self.assertEqual(mid.getpixel((210,15)),white)
+        self.assertEqual(mid.getpixel((20,65)),white)
+        self.assertEqual(next_row.getpixel((309,15)),yellow)
+        self.assertEqual(next_row.getpixel((59,65)),yellow)
+        self.assertEqual(next_row.getpixel((60,65)),white)
+        self.assertEqual(end.getpixel((109,65)),yellow)
+        self.assertEqual(end.getpixel((110,65)),white)
+        self.assertEqual(end.tobytes(),hold.tobytes())
+        self.assertEqual(clean.tobytes(),src.crop(shot['mark_crop']).tobytes())
+
+    def test_bad_source_marks_rejected_before_render(self):
+        (self.r/'assets').mkdir()
+        Image.new('RGB',(90,120),'white').save(self.r/'assets'/'source.png')
+        shot=dict(kind='photo',at=0,asset='source.png',mark_lines=[[10,20,60,40]])
+        self.data['slides'][0]['shots']=[shot]
+        film.write(self.r/'04-course-video.json',self.data)
+        film.prepare(self.r)
+        for change in (dict(kind='clip'),dict(zoom=1.1),dict(mark_crop=[0,0,50,40]),
+                       dict(mark_lines=[]),dict(mark_lines=[[20,30,10,35]]),
+                       dict(mark_lines=[[0,0,91,120]]),dict(mark_span=[.9,.8])):
+            with self.subTest(change=change),patch.dict(shot,change):
+                film.write(self.r/'04-course-video.json',self.data)
+                with self.assertRaises(ValueError):film.prepare(self.r)
 
     def test_preview_before_recording_or_animation(self):
         self.data['slides'][0]['shots']=[dict(kind='wipe',at=0,asset='a.mp4',right_asset='b.mp4')]

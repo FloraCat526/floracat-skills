@@ -110,6 +110,40 @@ class ThemeTests(unittest.TestCase):
             self.assertEqual([c.args[4] for c in draw.call_args_list],[86,89,97])
             self.assertEqual([c.args[2] for c in draw.call_args_list],[247,353,463])
 
+    def test_three_line_keywords_preserve_quotes_and_layout(self):
+        lines=['纳瓦尔预言「应用末日」','工具退场，系统隐身','未来只剩下两种价值']
+        for dark in (True,False):
+            layout=dict(highlight=['纳瓦尔','应用末日',lines[2]])
+            cfg=blue.config(dict(headline=lines,slides=[{}]),{},dict(headline_layout=layout),'night' if dark else 'sky')
+            original=blue.scenery(dark).copy()
+            marked=original.copy()
+            blue.title(original,lines,dark)
+            blue.title(marked,lines,dark,cfg['headline_layout'])
+            hot=ImageColor.getrgb(blue.heading_blue(dark))
+            plain=ImageColor.getrgb('white' if dark else blue.INK)
+            for area in ((55,190,286,300),(514,190,811,300),(55,408,950,535)):
+                colors=marked.crop(area).getcolors(120000)
+                self.assertGreater(sum(n for n,c in colors if c==hot),1000)
+                self.assertFalse(any(c==plain for _,c in colors))
+            diff=ImageChops.difference(marked,original)
+            for area in ((286,190,514,300),(811,190,1080,300),(0,300,1080,540)):
+                self.assertIsNone(diff.crop(area).getbbox())
+            # Both night foreground colors have blue=255, so this channel preserves the glyph mask.
+            if dark:self.assertIsNone(diff.getchannel('B').getbbox())
+
+    def test_three_line_explicit_highlights_replace_default(self):
+        lines=['工具会消失吗','如何用 AI 修图','关键在体验']
+        for dark in (True,False):
+            hot=ImageColor.getrgb(blue.heading_blue(dark))
+            plain=blue.scenery(dark).copy()
+            single=plain.copy()
+            blue.title(plain,lines,dark,dict(highlight=[]))
+            blue.title(single,lines,dark,dict(highlight=['AI']))
+            self.assertFalse(any(c==hot for _,c in plain.crop((0,186,1080,530)).getcolors(400000)))
+            self.assertTrue(any(c==hot for _,c in single.crop((340,305,440,400)).getcolors(10000)))
+            l,t,r,b=ImageChops.difference(plain,single).getbbox()
+            self.assertTrue(330<=l<r<=450 and 300<=t<b<=408)
+
     def test_night_caption_uses_title_blue(self):
         for dark in (True,False):
             frame=blue.scenery(dark).copy()

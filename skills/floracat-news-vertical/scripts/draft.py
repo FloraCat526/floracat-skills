@@ -22,8 +22,10 @@ FIELDS = ("topic_title", "topic_angle", "source_name", "published_at", "url", "t
 RULES = """为「诗与沅方」写一条普通话 AI 资讯解读。读者是会用 AI、想知道这件事如何影响自己工作的人。
 
 - 先想清楚观众会把哪句话转给谁、能帮对方做什么判断。用一句能复述的答案写 summary，说清变化和关键原因。让标题、首句、证据和结尾解决同一个问题。保留用户已定的表达。
+- 人物观点片首句点出人物、核心词和结论，保留预测归属，避免用泛问句热场。沿核实过的原句逐条讲清主张和日常影响，转入个人推演时明确换成自己的口吻。可用同一场景呼应首尾。专名连读自然，刚念过的新词不在下一句重复。
+- 人物观点的首屏优先用真实照片与原文截图。讲到哪句就划亮哪句，保留上下文。缺原图时明确转述，不仿造原帖。不在照片下方或素材窗里加重复描述小字。
 - 访谈从真实困境、反差或决定切入，开头几秒点明主角和问题，争取前十秒给出第一层答案。沿关键选择、起效机制、结果组织证据，按材料选合适的对照或时间线。避免按问答顺序复述、罗列型号和先念一串无背景的数字。原声须有可核对的出处，区分不同场次的引文与资料画面。
-- 产品演示从真实操作或效果变化切入，讲清输入、中间步骤、结果与限制。研究先给发现和适用条件。比较数字交代基线、单位和范围。原始画面不足时用有依据的图解并标明示意。
+- 产品演示从真实操作或效果变化切入，讲清输入、中间步骤、结果与限制。研究先给发现和适用条件。比较数字交代基线、单位和范围。原始画面不足时用有依据的图解，口播中说明假设。
 - 用 5 至 12 段推进一条主线。短访谈可按 60 至 90 秒试读，复杂演示可保留约两分钟。按需要取舍，不凑时长。短句自然连读，按完整语义切单行字幕，保留中英文专名。开场尽早点明来源。
 - 只在有助于解释主线时举例，假设明确说是假设。结尾回到标题，给出有依据的个人判断和观众可复用的动作或问题，再说「我们下期见」。成稿前删掉无关段落，结尾不另起教程。
 - 区分官方说法、媒体转述、实际观察与个人判断。没有测试记录就不能声称实测。封面和首句也要保留「内部评测」「单次演示」等会改变结论的限定词。不虚构引文、数字、日期、使用体验或开放范围，旧闻不包装成今天发布。
@@ -31,7 +33,7 @@ RULES = """为「诗与沅方」写一条普通话 AI 资讯解读。读者是�
 
 成稿格式
 
-- title 原样使用 topic_title。headline 默认全片固定两行，左对齐，支持中英文混排。完整保留产品名，用主题蓝突出核心词，标题不加下划线。series_name 用「诗与沅方」，episode 用本期主题短名，summary 概括核心结论。
+- title 原样使用 topic_title。headline 默认全片固定两行，人物观点片可用三行写主角和核心词、具体变化、给观众的结论。左对齐，完整保留产品名，用主题蓝突出核心词，标题不加下划线。series_name 用「诗与沅方」，episode 用本期主题短名，summary 概括核心结论。
 - aspect_ratio 固定为 9:16。total_seconds 是不超过 150 的正整数，按实际内容估算。voice 描述适合口播的语气，publishing_caption 为一句待审配文。
 - slides 按 slide_no 从 1 连续编号。layout 可用 cover、facts、flow、comparison、cards、checklist 或 conclusion，motion 可用 focus、cards、flow 或 progress。eyebrow 仅在稿件中记录原文、举例或解读等性质，素材窗不显示说明行。每页 title 不超过 14 个字，subtitle 简要解释，bullets 放 2 至 3 个短要点，每个控制在 16 个字以内。narration 写可以直接朗读的连续口语，不能包含分镜指示。
 - 顶层和每一段的 source_urls 都只能是由原样 url 组成的单元素数组。口播、标题和画面文案不放网址、脚注或 Markdown。"""
@@ -123,7 +125,7 @@ def validate(lesson, row, *, allow_evidence_links=True):
     if headline is not None and (not isinstance(headline, list) or len(headline) not in (2, 3)
             or not all(isinstance(line, str) and line.strip() and line.splitlines() == [line]
                        and sum(1 if c.isascii() else 2 for c in line) <= 28 for line in headline)):
-        raise ValueError("请使用两行短标题，兼容旧稿三行，每行最多约 14 个汉字或 28 个英文字符。")
+        raise ValueError("请使用两行或三行短标题，每行最多约 14 个汉字或 28 个英文字符。")
     for idx, item in enumerate([lesson, *slides]):
         if not isinstance(item, dict) or item.get("source_urls") != [row["url"]]:
             raise ValueError("讲稿引用与已确认的唯一原文不符。")

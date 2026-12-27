@@ -53,24 +53,45 @@ def scenery(dark):
 def heading_blue(dark):
     return '#3986ff' if dark else '#1263ee'
 
+def _title_ink(mask,s,font,origin,highlights,normal,accent,default_blue):
+    """Keep one glyph mask, including the text on either side of each accent."""
+    layer=Image.new('RGB',mask.size,accent if highlights is None and default_blue else normal)
+    g=ImageDraw.Draw(layer)
+    for word in highlights or []:
+        for match in re.finditer(re.escape(word),s):
+            a,b=match.span()
+            l=0 if not a else round(origin+font.getlength(s[:a]))
+            r=mask.width if b==len(s) else round(origin+font.getlength(s[:b]))
+            if r>l:g.rectangle((l,0,r-1,mask.height),fill=accent)
+    return layer
+
 def title(im,lines,dark,layout=None):
-    """Align visible glyphs, retaining the explicit three-row format of archived editions."""
+    """Keep the original baselines and visible left edges for both title layouts."""
     normal='#ffffff' if dark else INK
     accent=heading_blue(dark)
+    layout=layout or {}
+    highlights=layout.get('highlight')
     if len(lines)==3:
-        g=ImageDraw.Draw(im,'RGBA')
         for i,s in enumerate(lines):
             s=s.strip()
             size=[86,89,97][i]
-            while size>48 and family(size).getlength(s)>836:size-=1
-            bounds=family(size).getmask(s,mode='L',stroke_width=1).getbbox()
-            txt(g,X-(bounds[0] if bounds else 0),[247,353,463][i],s,size,
-                normal if i<2 else accent,'b',840,'l',stroke=1,minsize=48)
+            while size>48:
+                font=family(size)
+                l,_,r,_=font.getbbox(s,stroke_width=1)
+                if font.getlength(s)<=836 and r-l<=840:break
+                size-=1
+            font=family(size)
+            bounds=font.getmask(s,mode='L',stroke_width=1).getbbox()
+            if not bounds:raise ValueError('请检查标题行：'+s)
+            x=X-bounds[0]
+            mask=Image.new('L',(W,560))
+            txt(ImageDraw.Draw(mask),x,[247,353,463][i],s,size,255,'b',840,'l',stroke=1,minsize=48)
+            origin=x-font.getbbox(s,stroke_width=1)[0]
+            layer=_title_ink(mask,s,font,origin,highlights,normal,accent,i==2)
+            im.paste(layer,(0,0),mask)
         return
-    layout=layout or {}
     sizes=layout.get('sizes',[86,89])
     centers=layout.get('center_y',[334,455])
-    highlights=layout.get('highlight')
     for i,(s,y) in enumerate(zip(lines,centers)):
         s=s.strip()
         size=sizes[i]
@@ -84,14 +105,7 @@ def title(im,lines,dark,layout=None):
         bbox=mask.getbbox()
         if not bbox or bbox[2]-bbox[0]>AW:
             raise ValueError('请检查标题行的可见宽度：'+s)
-        layer=Image.new('RGB',mask.size,accent if highlights is None and i==1 else normal)
-        g=ImageDraw.Draw(layer)
-        for word in highlights or []:
-            for match in re.finditer(re.escape(word),s):
-                a,b=match.span()
-                l=0 if not a else round(12+font.getlength(s[:a]))
-                r=mask.width if b==len(s) else round(12+font.getlength(s[:b]))
-                g.rectangle((l,0,r-1,mask.height),fill=accent)
+        layer=_title_ink(mask,s,font,12,highlights,normal,accent,i==1)
         im.paste(layer.crop(bbox),(X,y-(bbox[3]-bbox[1])//2),mask.crop(bbox))
 
 def window_controls(im):
@@ -277,7 +291,7 @@ def config(data,request,spec=None,choice=None):
     for ch in cfg['chapters']:
         n=ch['slide']
         if type(n)!=int or not prev<n<=len(data['slides']) or (not prev and n!=1) or not words(ch['lines']) or len(ch['lines']) not in (2,3):
-            raise ValueError('各章按 slide 升序，从第 1 段开始，每组标题两行，兼容旧版三行')
+            raise ValueError('各章按 slide 升序，从第 1 段开始，每组标题两行或三行')
         prev=n
     layout=cfg.get('headline_layout',{})
     if not isinstance(layout,dict) or layout.get('alignment','left')!='left' or layout.get('x',X)!=X:
@@ -377,7 +391,7 @@ class Story:
         sec=bisect.bisect_right(self.sections,fr)-1
         im=self.header(sec)
         if s['kind']=='photo':
-            v=sc.photo_frame(sc.photo(self.root/'assets',s),s,.31)
+            v=sc.photo_frame(sc.photo(self.root/'assets',s),s,1 if 'mark_lines' in s else .31)
         elif s['kind'] in ('clip','wipe'):
             with self.media(s) as read:v=read(.5)
         else:v=panel(s,1,dark,self.avatar)
@@ -407,7 +421,10 @@ class Story:
                         v=Image.blend(lasthead,self.base.crop(region),EASE((dt+1)/5)) if dt<5 else head.crop(region)
                         im.paste(v,(0,186))
                     if s['kind']=='photo':
-                        v=sc.photo_frame(src,s,tick/(b-a))
+                        progress=tick/(b-a)
+                        if 'mark_lines' in s:
+                            progress=tick/(b-a-1) if b-a>1 else 1
+                        v=sc.photo_frame(src,s,progress)
                     elif read:v=read(tick/max(1,b-a-1))
                     elif s['kind']=='signoff':v=panel(s,tick/30,dark,self.avatar)
                     elif tick<=13:v=panel(s,EASE((tick+1)/14),dark)

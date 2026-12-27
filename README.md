@@ -9,7 +9,7 @@
 | [floracat-architecture-diagram](skills/floracat-architecture-diagram/SKILL.md) | 生成或修改中文架构图、流程图和时序图，输出可直接打开的 HTML/SVG。 |
 | [floracat-wechat-cover](skills/floracat-wechat-cover/SKILL.md) | 使用小沅 IP，根据文章、标题或架构图生成公众号双封面。 |
 | [floracat-wechat-layout](skills/floracat-wechat-layout/SKILL.md) | 按「诗与沅方」风格排版公众号正文，输出可复制的 HTML。 |
-| [floracat-news-vertical](skills/floracat-news-vertical/SKILL.md) | 从 Codex 日报或指定选题制作 9:16 AI 资讯视频，默认星夜蓝，支持动态对比、固定两行标题和头像片尾。 |
+| [floracat-news-vertical](skills/floracat-news-vertical/SKILL.md) | 从 Codex 日报或指定选题制作 9:16 AI 资讯视频，默认星夜蓝，支持原文逐行划亮、动态对比、两行或三行标题的关键词高亮和头像片尾。 |
 | [image-layer-assembly](skills/image-layer-assembly/SKILL.md) | 将图片拆成完整背景与透明元素，按路径拼合，输出离线 HTML 和最终 PNG。 |
 
 ## 公众号封面

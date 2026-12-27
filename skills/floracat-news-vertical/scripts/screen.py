@@ -2,7 +2,7 @@
 import math,glob,re,os
 from pathlib import Path
 from functools import lru_cache
-from PIL import Image,ImageDraw,ImageFont,ImageOps
+from PIL import Image,ImageDraw,ImageFont,ImageOps,ImageChops
 W,H=1080,1920
 X,Y,A,B=48,655,984,722
 INK='#09265b'; BLUE='#075ce9'; WHITE='#fafafa'; GRAY='#486187'; RULE='#d6e4f5'
@@ -47,7 +47,7 @@ def headlines(lesson):
     rows=lesson.get('headline')
     if rows is not None:
         if not isinstance(rows,list) or len(rows) not in (2,3):
-            raise ValueError('请提供两行标题，兼容旧版三行')
+            raise ValueError('请提供两行或三行标题')
         return rows
     title=lesson['title'].strip()
     punct='，。！？：；、,!?;:'
@@ -68,11 +68,50 @@ def headlines(lesson):
     if not second or title==second:raise ValueError('请在 headline 中写出两行核心标题')
     return [title,second]
 
+def _marked_source(photo,shot):
+    """Frame a light screenshot once. All rectangles refer to the original pixels."""
+    def inside(rect,outer):
+        return (isinstance(rect,(list,tuple)) and len(rect)==4 and all(type(v) is int for v in rect)
+                and outer[0]<=rect[0]<rect[2]<=outer[2] and outer[1]<=rect[1]<rect[3]<=outer[3])
+    if any(k in shot for k in ('quadrant','x','y','zoom')):
+        raise ValueError('原文划线镜头用 mark_crop 定取景框，不叠加自动推近或四宫格裁切')
+    full=(0,0,*photo.size)
+    crop=shot.get('mark_crop',full)
+    lines=shot.get('mark_lines')
+    if not inside(crop,full) or not isinstance(lines,list) or not lines or not all(inside(r,crop) for r in lines):
+        raise ValueError('请按原图像素标注 mark_lines，每行须完整位于 mark_crop 和原图内')
+    span=shot.get('mark_span',[.12,.76])
+    if not (isinstance(span,(list,tuple)) and len(span)==2 and all(type(v) in (int,float) for v in span)
+            and 0<=span[0]<span[1]<=1):
+        raise ValueError('mark_span 需给出从 0 到 1 递增的起止比例')
+    part=ImageOps.contain(photo.crop(crop),(A,B),method=Image.Resampling.LANCZOS)
+    x,y=(A-part.width)//2,(B-part.height)//2
+    frame=Image.new('RGB',(A,B),'#fbfbfb')
+    frame.paste(part,(x,y))
+    sx,sy=part.width/(crop[2]-crop[0]),part.height/(crop[3]-crop[1])
+    rows=[(x+round((l-crop[0])*sx),y+round((t-crop[1])*sy),
+           x+round((r-crop[0])*sx),y+round((b-crop[1])*sy)) for l,t,r,b in lines]
+    if any(l>=r or t>=b for l,t,r,b in rows):
+        raise ValueError('原文划线区域过小，请放大取景')
+    return frame,rows,span
+
+def _sweep(source,fraction):
+    base,rows,(start,end)=source
+    remaining=round(max(0,min(1,(fraction-start)/(end-start)))*sum(r-l for l,t,r,b in rows))
+    frame=base.copy()
+    for l,t,r,b in rows:
+        if remaining<=0:break
+        patch=base.crop((l,t,min(r,l+remaining),b))
+        frame.paste(ImageChops.multiply(patch,Image.new('RGB',patch.size,'#ffe285')),(l,t))
+        remaining-=r-l
+    return frame
+
 def photo(root,shot):
     path=(root/shot['asset']).resolve()
     if root.resolve() not in path.parents:raise ValueError('素材须位于 assets 目录内')
     with Image.open(path) as source:
         photo=ImageOps.exif_transpose(source).convert('RGB')
+    if 'mark_lines' in shot:return _marked_source(photo,shot)
     if 'quadrant' in shot:
         q=shot['quadrant']
         if q not in range(4):raise ValueError('无效素材索引')
@@ -81,6 +120,7 @@ def photo(root,shot):
         photo=photo.crop((x+5,y+5,x+w-5,y+h-5))
     return photo
 def photo_frame(p,s,fraction):
+    if 'mark_lines' in s:return _sweep(p,fraction)
     z=float(s.get('zoom',1.0))*(1+.052*fraction)
     w=min(p.width,p.height*A/B)/z
     h=w*B/A

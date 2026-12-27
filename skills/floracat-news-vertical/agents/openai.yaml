@@ -1,4 +1,4 @@
 interface:
   display_name: "诗与沅方 · AI 资讯竖屏视频"
-  short_description: "从日报或指定选题制作星夜蓝竖屏视频，支持动态对比、两行标题和头像片尾"
+  short_description: "从日报或指定选题制作星夜蓝竖屏视频，支持原文逐行划亮、两行或三行标题和头像片尾"
   default_prompt: "用 $floracat-news-vertical 从今天的全球 AI 研究与产品动态追踪中整理三个视频选题，等我选好再制作。"
